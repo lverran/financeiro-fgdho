@@ -9,7 +9,7 @@
    ignorado). Assim todos os computadores usam a mesma versão, sem trocar o arquivo à mão.
    Sem internet, ou com ?local=1 no endereço, roda este arquivo mesmo. */
 (function(){
-  var V = '3.0', U = 'https://xyavmxuufolqnfgkbvhf.supabase.co/storage/v1/object/public/fin-app/';
+  var V = '3.1', U = 'https://xyavmxuufolqnfgkbvhf.supabase.co/storage/v1/object/public/fin-app/';
   function cmp(a, b){ a = String(a).split('.'); b = String(b).split('.'); for (var i = 0; i < Math.max(a.length, b.length); i++) { var d = (+a[i] || 0) - (+b[i] || 0); if (d) return d; } return 0; }
   window.FG_CMP = cmp;
   if (/^https?:$/.test(location.protocol)) { window.FG_HOSPEDADO = true; return; } // app no site: sempre a versão mais nova, nada a atualizar
@@ -321,6 +321,7 @@ th.ord{cursor:pointer;user-select:none;white-space:nowrap}th.ord:hover{color:var
 .vg-pg{text-align:center}.vg-pg input{width:16px;height:16px;accent-color:var(--plum);pointer-events:none}.vg-pg small{display:block;font-size:10.5px;color:var(--muted)}
 .vg-ctl{display:flex;flex-wrap:wrap;gap:8px;align-items:center;font-size:13px}.vg-hero .vg-ctl label{color:#E3D8F3}
 .vg-ctl .vg-atu{padding:5px 12px;font-size:13px;background:#fff;color:var(--plum);border-radius:8px;margin-right:6px}
+.cli-sec{margin-bottom:18px}.cli-sec>h2{font-size:15px;margin:0 0 8px}.cli-sec h2 small{font-weight:400;color:var(--muted);margin-left:4px}.cli-sec .vg-toggle b small{font-weight:400;opacity:.75;margin-left:4px}.cli-sec .vg-toggle{margin-bottom:8px}
 .vg-sts{display:flex;flex-wrap:wrap;gap:6px}.vg-sts label{display:flex;align-items:center;gap:5px;padding:5px 10px;border:1px solid var(--line);border-radius:999px;cursor:pointer;background:#fff;color:var(--muted);font-size:12.5px;user-select:none}
 .vg-sts label.on{background:var(--lilac,#EDE6F6);color:var(--plum);border-color:#CDBDE3}.vg-sts input{margin:0;accent-color:var(--plum)}.vg-sts small{opacity:.7}
 .vg-ctl select,.vg-ctl input[type=search]{font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:8px;background:#fff;color:var(--ink)}
@@ -472,7 +473,7 @@ const NFST = {a_emitir:'A emitir', emitida:'Emitida', enviada:'Enviada', dispens
 const CATS = {equipe:'Equipe', impostos:'Impostos', servicos:'Serviços contratados', ferramentas:'Ferramentas e assinaturas', fixas:'Despesas fixas', outras:'Outras'};
 
 /* ================= estado e arquivo ================= */
-const VERSAO = '3.0';
+const VERSAO = '3.1';
 let DB = null, handle = null, view = 'painel', mes = hoje().slice(0,7);
 let filtro = {modo:'mes', tipo:'', sit:'', cli:'', nf:'', q:''};
 let fat = {modo:'ano', ano:new Date().getFullYear(), de:'', ate:'', regime:'caixa'};
@@ -1695,6 +1696,19 @@ function vBusca(){
 /* ---------- Clientes ---------- */
 let cliOrd = {col:'', dir:1};
 const thCli = (col, rot, cls = '') => `<th class="ord ${cls} ${cliOrd.col === col ? 'on' : ''}" data-act="cliOrd" data-id="${col}" title="Ordenar por ${rot.replace(/&amp;/g, '&').toLowerCase()}">${rot}<i>${cliOrd.col === col ? (cliOrd.dir > 0 ? '▲' : '▼') : '↕'}</i></th>`;
+/* Cliente ativo: tem contrato não encerrado, cobrança em aberto ou em stand by, vaga de R&S em andamento
+   na última cópia da planilha.
+   A Fernanda pode fixar à mão no cadastro (c.situacao = 'ativo' | 'encerrado'); vazio = automático. */
+function clienteAtivo(c){
+  if (c.situacao === 'ativo') return true;
+  if (c.situacao === 'encerrado') return false;
+  if (DB.contratos.some(x => x.clienteId === c.id && !x.encerrado)) return true;
+  const rs = DB.recebimentos.filter(r => r.clienteId === c.id && r.status !== 'cancelado');
+  if (rs.some(r => emAberto(r) || sit(r) === 'standby')) return true;
+  try { const vs = vgLer(vgAtual()) || []; if (vs.some(v => VG_ATIVAS.includes(v.status) && vgCliente(v.empresa)?.id === c.id)) return true; } catch {}
+  return false;
+}
+let cliEncAberto = false;
 function vClientes(){
   const nomeC = c => c.apelido || c.nome, recs = c => DB.recebimentos.filter(r => r.clienteId === c.id);
   const chave = {
@@ -1708,10 +1722,11 @@ function vClientes(){
   const cs = [...DB.clientes].sort((a,b) => nomeC(a).localeCompare(nomeC(b)));
   if (chave) cs.sort((a, b) => { const x = chave(a), y = chave(b); if (x == null && y == null) return 0; if (x == null) return 1; if (y == null) return -1; return (typeof x === 'string' ? x.localeCompare(y) : x - y) * cliOrd.dir; });
   return `<div class="top"><h1 class="ttl">Clientes</h1><div class="actions"><button class="btn" data-act="nav" data-id="avaliacoes">Avaliações</button><button class="btn pri" data-act="novoCli">Novo cliente</button></div></div>
-  <div class="tablewrap"><table class="clitbl"><thead><tr>${thCli('nome', 'Cliente')}${thCli('doc', 'CNPJ/CPF')}${thCli('aval', 'Última avaliação')}${thCli('rs', '% R&amp;S', 'r')}${thCli('rec', 'Recebido', 'r')}${thCli('aberto', 'Em aberto', 'r')}<th></th></tr></thead><tbody>
-  ${cs.map(c => { const rs = DB.recebimentos.filter(r => r.clienteId === c.id), ab = rs.filter(emAberto), av = avUltima(c.id);
-    return `<tr class="click" data-act="editCli" data-id="${c.id}"><td class="cn"><div class="cnw"><div><b>${esc(c.apelido || c.nome)}</b>${c.revisar ? '<span class="flag">revisar</span>' : ''}${c.apelido && c.nome !== c.apelido ? `<small class="muted">${esc(c.nome)}</small>` : ''}</div><button class="avbtn" data-act="avCli" data-id="${c.id}" title="Painel de avaliação dos nossos serviços neste cliente">Avaliar</button></div></td><td class="nowrap">${esc(c.documento) || '<span class="muted">—</span>'}</td><td class="nowrap">${av ? `${fData(av.data)} <span class="muted" style="font-size:12px">${AV_MOMC[av.momento]}</span>` : '<span class="muted">—</span>'}</td><td class="r">${c.percentualRS != null ? c.percentualRS + '%' : '—'}</td><td class="r num">${brl(sum(rs.filter(r => r.status === 'pago'), liq))}</td><td class="r num" ${ab.some(r => sit(r) === 'atrasado') ? 'style="color:var(--late);font-weight:600"' : ''}>${ab.length ? brl(sum(ab, liq)) : '—'}</td><td class="nowrap"><button class="link" data-act="verCli" data-id="${c.id}">ver lançamentos</button></td></tr>`; }).join('')}
-  </tbody></table></div>`;
+  ${(() => { const ativos = cs.filter(clienteAtivo), enc = cs.filter(c => !clienteAtivo(c));
+    const tab = lista => lista.length ? `<div class="tablewrap"><table class="clitbl"><thead><tr>${thCli('nome', 'Cliente')}${thCli('doc', 'CNPJ/CPF')}${thCli('aval', 'Última avaliação')}${thCli('rs', '% R&amp;S', 'r')}${thCli('rec', 'Recebido', 'r')}${thCli('aberto', 'Em aberto', 'r')}<th></th></tr></thead><tbody>${lista.map(c => { const rs = DB.recebimentos.filter(r => r.clienteId === c.id), ab = rs.filter(emAberto), av = avUltima(c.id);
+    return `<tr class="click" data-act="editCli" data-id="${c.id}"><td class="cn"><div class="cnw"><div><b>${esc(c.apelido || c.nome)}</b>${c.revisar ? '<span class="flag">revisar</span>' : ''}${c.apelido && c.nome !== c.apelido ? `<small class="muted">${esc(c.nome)}</small>` : ''}</div><button class="avbtn" data-act="avCli" data-id="${c.id}" title="Painel de avaliação dos nossos serviços neste cliente">Avaliar</button></div></td><td class="nowrap">${esc(c.documento) || '<span class="muted">—</span>'}</td><td class="nowrap">${av ? `${fData(av.data)} <span class="muted" style="font-size:12px">${AV_MOMC[av.momento]}</span>` : '<span class="muted">—</span>'}</td><td class="r">${c.percentualRS != null ? c.percentualRS + '%' : '—'}</td><td class="r num">${brl(sum(rs.filter(r => r.status === 'pago'), liq))}</td><td class="r num" ${ab.some(r => sit(r) === 'atrasado') ? 'style="color:var(--late);font-weight:600"' : ''}>${ab.length ? brl(sum(ab, liq)) : '—'}</td><td class="nowrap"><button class="link" data-act="verCli" data-id="${c.id}">ver lançamentos</button></td></tr>`; }).join('')}</tbody></table></div>` : '<div class="empty">Nenhum cliente.</div>';
+    return `<div class="cli-sec"><h2>Ativos <small>${ativos.length}</small></h2>${tab(ativos)}</div>
+    <div class="cli-sec"><button type="button" class="vg-toggle" data-act="cliEnc" aria-expanded="${cliEncAberto}"><span><b>Encerrados <span style="font-weight:400;opacity:.75">(${enc.length})</span></b><small>Sem contrato ativo, cobrança em aberto ou vaga de R&amp;S em andamento. Dá para fixar a situação no cadastro do cliente.</small></span><span aria-hidden="true">${cliEncAberto ? '▲' : '▼'}</span></button>${cliEncAberto ? tab(enc) : ''}</div>`; })()}`;
 }
 
 /* ================= formulários ================= */
@@ -1924,6 +1939,7 @@ function formCliente(c){
       F('CNPJ / CPF', `<input name="documento" value="${esc(c.documento)}">`) +
       F('Contato (pessoa, telefone, e-mail)', `<input name="contato" value="${esc(c.contato)}">`) +
       F('% cobrado em R&S (sobre o salário)', `<input name="percentualRS" inputmode="decimal" value="${c.percentualRS ?? ''}" placeholder="Ex.: 70">`) +
+      F('Situação na lista de clientes', `<select name="situacao">${opt({'':`Automática (hoje: ${novo ? 'ativo' : clienteAtivo(Object.assign({}, c, {situacao:''})) ? 'ativo' : 'encerrado'})`, ativo:'Sempre ativo', encerrado:'Encerrado'}, c.situacao || '')}</select>`) +
       `<div class="group">Nota fiscal</div>` +
       F('Razão social como sai na NF', `<input name="nomeNF" value="${esc(c.nomeNF || '')}" placeholder="Ex.: DISTRIBUIDORA DE BANANA TOCANTINS LTDA">`, 'full') +
       F('E-mail(s) para enviar a NF', `<input name="emailNF" value="${esc(c.emailNF || '')}" placeholder="separe vários por vírgula">`, 'full') +
@@ -1935,7 +1951,7 @@ function formCliente(c){
     onSubmit(fd){
       const g = k => (fd.get(k) ?? '').toString().trim();
       if (!g('nome')) { alert('Preencha o nome.'); return false; }
-      Object.assign(c, {nome:g('nome'), apelido:g('apelido') || g('nome'), documento:g('documento'), contato:g('contato'), percentualRS:parseMoney(g('percentualRS')), obs:g('obs'), nomeNF:g('nomeNF'), emailNF:g('emailNF'), issRetido:!!fd.get('issRetido')});
+      Object.assign(c, {nome:g('nome'), apelido:g('apelido') || g('nome'), documento:g('documento'), contato:g('contato'), percentualRS:parseMoney(g('percentualRS')), obs:g('obs'), nomeNF:g('nomeNF'), emailNF:g('emailNF'), issRetido:!!fd.get('issRetido'), situacao:g('situacao')});
       const u = g('unir');
       if (u) { const o = cli(u);
         if (!confirm(`Unir "${o.apelido || o.nome}" com "${c.apelido || c.nome}"? Os lançamentos e contratos de ${o.apelido || o.nome} passam para ${c.apelido || c.nome}.`)) return false;
@@ -2029,6 +2045,7 @@ document.addEventListener('click', async e => {
     case 'vgNaoCobrar': vgNaoCobrar(id); break;
     case 'vgResumo': vgResumo = !vgResumo; render(); break;
     case 'vgProc': vgProc = !vgProc; render(); break;
+    case 'cliEnc': cliEncAberto = !cliEncAberto; render(); break;
     case 'vgAtualizar': vgAtualizar(); break;
     case 'recOrd': if (recOrd.col !== id) recOrd = {col:id, dir:1}; else if (recOrd.dir > 0) recOrd.dir = -1; else recOrd = {col:'', dir:1}; render(); break;
     case 'vgOrd': { if (vgOrd.col !== id) vgOrd = {col:id, dir:1}; else if (vgOrd.dir > 0) vgOrd.dir = -1; else vgOrd = {col:'', dir:1};
